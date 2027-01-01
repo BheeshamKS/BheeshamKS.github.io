@@ -45,6 +45,10 @@ MAIN_CRF = 20
 OVERRIDES = {
     "website-hero-page-video": {"crf": 20},
 }
+# Public share URLs are pinned to these slugs, so keep them readable.
+SLUG_OVERRIDES = {
+    "BlenderInBlenderProductAnimation.mp4": "blender-in-blender",
+}
 MAIN_PRESET = "slow"
 MAIN_AUDIO_BITRATE = "256k"
 
@@ -98,6 +102,11 @@ def slugify(filename):
     stem = Path(filename).stem.lower()
     slug = "".join(c if c.isalnum() else "-" for c in stem)
     return "-".join(part for part in slug.split("-") if part) or "video"
+
+
+def slug_for(filename):
+    """Slug for a source file, honouring SLUG_OVERRIDES (pinned share URLs)."""
+    return SLUG_OVERRIDES.get(filename) or slugify(filename)
 
 
 def default_title(filename):
@@ -215,8 +224,8 @@ def merge_entries(existing, sources, out_dir):
 
     entries, kept = [], set()
     for src in sources:
-        old = by_source.get(src.name) or by_slug.get(slugify(src.name))
-        slug = old["slug"] if old else slugify(src.name)
+        old = by_source.get(src.name) or by_slug.get(slug_for(src.name))
+        slug = old["slug"] if old else slug_for(src.name)
         if slug in used_slugs and (old is None or old.get("slug") != slug):
             i = 2
             while f"{slug}-{i}" in used_slugs:
@@ -359,7 +368,7 @@ def main():
         results = []
         for src in sources:
             print(f"\n{src.name}")
-            _, paths, info = encode_one(src, slugify(src.name), test_dir, args.dry_run, force=True)
+            _, paths, info = encode_one(src, slug_for(src.name), test_dir, args.dry_run, force=True)
             results.append((src, paths, info))
         if args.dry_run:
             print("\nDry run: nothing was encoded.")
@@ -383,7 +392,7 @@ def main():
     total_bytes = 0
     report = []
     for src in sources:
-        slug = slugify(src.name)
+        slug = slug_for(src.name)
         print(f"\n{src.name} -> {out_dir.name}/{slug}.*")
         made, paths, info = encode_one(src, slug, out_dir, args.dry_run, args.force)
         if args.dry_run:
@@ -412,7 +421,7 @@ def main():
     print(f"{'file':42} {'raw':>12} {'mp4':>11} {'preview':>11} {'poster':>10}")
     raw_total = 0
     for slug, info, sizes, video_bytes in report:
-        raw_src = next(s for s in sources if slugify(s.name) == slug)
+        raw_src = next(s for s in sources if slug_for(s.name) == slug)
         raw_bytes = raw_src.stat().st_size
         raw_total += raw_bytes
         print(f"{slug:42} {human_size(raw_bytes):>12} {human_size(sizes['mp4']):>11} "

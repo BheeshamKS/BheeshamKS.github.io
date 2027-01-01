@@ -1,6 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import type { VideoItem } from '../data/videos'
+import { videoShareUrl } from '../data/videos'
 import { player } from '../data/content'
 import {
   animatePlayerClose,
@@ -29,6 +30,45 @@ export default function VideoPlayer({ item, returnFocus, onClose }: Props) {
   const triggerRef = useRef<Element | null>(null)
   const closingRef = useRef(false)
   const [failed, setFailed] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copyTimer = useRef(0)
+  const shareUrl = videoShareUrl(item.slug)
+
+  // Copy the video's public share link (the /video/<slug>/ page). Falls back to
+  // a hidden textarea + execCommand when the async clipboard API is unavailable.
+  const copyShareLink = useCallback(async () => {
+    let ok = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl)
+        ok = true
+      }
+    } catch {
+      ok = false
+    }
+    if (!ok) {
+      const area = document.createElement('textarea')
+      area.value = shareUrl
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.top = '0'
+      area.style.left = '0'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      try {
+        ok = document.execCommand('copy')
+      } catch {
+        ok = false
+      }
+      area.remove()
+    }
+    setCopyState(ok ? 'copied' : 'failed')
+    window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopyState('idle'), 2200)
+  }, [shareUrl])
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
   // Open: show the modal, then let GSAP fade and scale the dialog and the
   // backdrop in. Layout effect so the start state is set before first paint.
@@ -152,9 +192,27 @@ export default function VideoPlayer({ item, returnFocus, onClose }: Props) {
               {item.title}
             </h2>
           </div>
-          <button type="button" className="player-close" onClick={close} autoFocus>
-            {player.closeLabel}
-          </button>
+          <div className="player-tools">
+            <button
+              type="button"
+              className="player-copy"
+              data-state={copyState === 'idle' ? undefined : copyState}
+              onClick={copyShareLink}
+              title={shareUrl}
+            >
+              {copyState === 'copied'
+                ? player.copied
+                : copyState === 'failed'
+                  ? player.copyFailed
+                  : player.copyLink}
+            </button>
+            <button type="button" className="player-close" onClick={close} autoFocus>
+              {player.closeLabel}
+            </button>
+          </div>
+          <span className="visually-hidden" role="status" aria-live="polite">
+            {copyState === 'copied' ? player.copiedStatus : ''}
+          </span>
         </div>
 
         <div className="player-stage">

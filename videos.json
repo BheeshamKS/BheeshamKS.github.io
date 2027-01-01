@@ -215,6 +215,18 @@
       "mp4": "/videos/hero-reel.mp4",
       "preview": "/videos/hero-reel-720.mp4",
       "poster": "/videos/hero-reel.webp"
+    },
+    {
+      "slug": "blender-in-blender",
+      "title": "Blender in Blender",
+      "description": "",
+      "category": "Uncategorized",
+      "order": 19,
+      "featured": false,
+      "source": "BlenderInBlenderProductAnimation.mp4",
+      "mp4": "/videos/blender-in-blender.mp4",
+      "preview": "/videos/blender-in-blender-preview.mp4",
+      "poster": "/videos/blender-in-blender.webp"
     }
   ]
 }

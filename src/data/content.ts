@@ -18,6 +18,8 @@ export type VideoCopy = {
 }
 
 export const site = {
+  /** Origin of the live site (no trailing slash). Used for share URLs and meta tags. */
+  url: 'https://bheeshamks.github.io',
   name: 'Bheesham Kumar Sajnani',
   nameLines: ['Bheesham Kumar', 'Sajnani'],
   wordmark: 'Bheesham',
@@ -105,6 +107,12 @@ export const videoCopy: Record<string, VideoCopy> = {
     description: 'Product animation study of an Apple Watch Ultra 2.',
     category: 'Product visualization',
   },
+  'blender-in-blender': {
+    title: 'Blender in Blender',
+    description:
+      'Product animation study of a kitchen blender, with fruit and colour variants.',
+    category: 'Product visualization',
+  },
   controller: {
     title: 'Controller',
     description: 'Product animation study of a game controller.',
@@ -171,6 +179,10 @@ export const player = {
   closeLabel: 'Close player',
   playWithSound: 'Play with sound',
   loadError: 'This video could not be loaded. The poster is shown instead.',
+  copyLink: 'Copy link',
+  copied: 'Link copied',
+  copyFailed: 'Copy failed',
+  copiedStatus: 'Share link copied to the clipboard.',
 }
 
 export const tools = {

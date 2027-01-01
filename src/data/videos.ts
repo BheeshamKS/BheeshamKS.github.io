@@ -1,5 +1,5 @@
 import raw from '../../videos.json'
-import { hero, selectedWorkSlugs, videoCopy } from './content'
+import { hero, selectedWorkSlugs, site, videoCopy } from './content'
 
 export type VideoItem = {
   slug: string
@@ -64,4 +64,15 @@ export const moreWork: VideoItem[] = allVideos.filter(
 
 export function findVideo(slug: string): VideoItem | undefined {
   return allVideos.find((v) => v.slug === slug)
+}
+
+/** Origin of the live site, without a trailing slash. */
+export const siteOrigin = site.url.replace(/\/+$/, '')
+
+/**
+ * Public share URL of a video, e.g. https://bheeshamks.github.io/video/blender-in-blender/
+ * The slug is pinned in videos.json, so this link stays valid when the title changes.
+ */
+export function videoShareUrl(slug: string): string {
+  return `${siteOrigin}/video/${slug}/`
 }
