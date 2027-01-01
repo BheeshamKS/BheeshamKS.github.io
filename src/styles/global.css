@@ -291,11 +291,38 @@ p {
   background: #050607;
 }
 
+/* Oversized on every side and pinned past the hero's bottom edge, so the
+   reel covers the full hero at any scroll position, viewport size or
+   transform (intro scale, scroll parallax, ambient drift). The extra 8% on
+   top leaves room for the scroll parallax (up to 7.5% of the hero height)
+   and the ambient drift without ever exposing the hero's top edge. */
 .hero-media {
   position: absolute;
-  inset: 0;
+  inset: -8% -2% -4% -2%;
   z-index: -2;
   will-change: transform;
+}
+
+/* Ink seal over the hero's bottom edge. The hero clips its layers with
+   overflow: hidden, but the compositor can round the clip of the
+   transformed media layer out by one device pixel, which shows a bright
+   row of un-scrimmed video. This full-width strip paints ink over the
+   junction with the next section at every width and scroll position. */
+.hero-seam {
+  position: relative;
+  z-index: 5;
+  height: 0;
+  pointer-events: none;
+}
+
+.hero-seam::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  height: 5px;
+  background: var(--ink);
 }
 
 /* Soft cobalt glow behind the name, breathing slowly. */
@@ -491,6 +518,97 @@ p {
   border-color: var(--accent);
   background: rgba(79, 107, 255, 0.12);
   color: #fff;
+}
+
+/* ---------- hero reel button ---------- */
+
+/* Primary action: a dark pill with a cobalt play disc that fills cobalt on
+   hover and focus. GSAP adds the halo pulse, magnetic pull, tilt and glyph
+   nudge (see motion.ts); with reduced motion only the colour states remain. */
+.reel-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 24px 7px 7px;
+  border: 1px solid rgba(241, 238, 232, 0.24);
+  border-radius: 999px;
+  background: rgba(18, 19, 20, 0.72);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.98rem;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition:
+    background-color 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.3s ease,
+    color 0.3s ease,
+    box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reel-btn:active {
+  scale: 0.97;
+}
+
+.reel-btn-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+.reel-btn-icon svg {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+  fill: currentColor;
+}
+
+/* GSAP pulses this ring out from the play disc at rest (hidden without motion). */
+.reel-btn-halo {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reel-btn:hover,
+.reel-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 18px 44px -20px rgba(79, 107, 255, 0.75);
+}
+
+.reel-btn:hover .reel-btn-icon,
+.reel-btn:focus-visible .reel-btn-icon {
+  background: var(--text);
+  color: var(--ink);
+}
+
+.reel-btn:hover .reel-btn-halo,
+.reel-btn:focus-visible .reel-btn-halo {
+  border-color: rgba(241, 238, 232, 0.65);
+}
+
+.reel-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 999px;
 }
 
 /* ---------- sections ---------- */
@@ -1557,8 +1675,23 @@ main:focus {
     grid-template-columns: 1fr;
   }
 
+  .hero-actions {
+    gap: 12px 16px;
+  }
+
   .hero-cue {
     margin-left: 0;
+  }
+
+  .reel-btn {
+    gap: 12px;
+    padding: 6px 20px 6px 6px;
+    font-size: 0.92rem;
+  }
+
+  .reel-btn-icon {
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -1606,6 +1739,14 @@ main:focus {
   }
 
   .scroll-progress {
+    display: none;
+  }
+
+  .reel-btn:active {
+    scale: none;
+  }
+
+  .reel-btn-halo {
     display: none;
   }
 }

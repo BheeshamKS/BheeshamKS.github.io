@@ -138,8 +138,8 @@ export function initPointerGlow(): () => void {
 
 /* ---------- preload GSAP near play buttons ---------- */
 
-const PLAY_BUTTONS = '.hero-actions .btn-solid, .feature-actions .btn, .media-hit, .tile'
-const NEAR_BUTTONS = '.hero-actions .btn-solid, .feature-actions .btn'
+const PLAY_BUTTONS = '.reel-btn, .feature-actions .btn, .media-hit, .tile'
+const NEAR_BUTTONS = '.reel-btn, .feature-actions .btn'
 const NEAR_PX = 140
 
 /**
@@ -931,7 +931,7 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
     () => {
       const hero = root.querySelector<HTMLElement>('.hero')
       const heroContent = hero?.querySelector<HTMLElement>('.hero-content')
-      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media .media')
+      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media')
       if (hero && heroContent) {
         gsap.fromTo(
           heroContent,
@@ -944,12 +944,15 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
           },
         )
       }
+      // The media wrapper is oversized by 8% on top and 4% under the hero;
+      // the parallax (7.5% of the hero height) stays inside that oversize so
+      // the reel never uncovers an edge.
       if (hero && heroMedia) {
         gsap.fromTo(
           heroMedia,
-          { yPercent: 0 },
+          { y: 0 },
           {
-            yPercent: 16,
+            y: () => Math.round((hero.offsetHeight || 0) * 0.075),
             ease: 'none',
             scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
           },
@@ -979,7 +982,7 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
     () => {
       const hero = root.querySelector<HTMLElement>('.hero')
       const heroContent = hero?.querySelector<HTMLElement>('.hero-content')
-      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media .media')
+      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media')
       if (hero && heroContent) {
         gsap.fromTo(
           heroContent,
@@ -995,9 +998,9 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       if (hero && heroMedia) {
         gsap.fromTo(
           heroMedia,
-          { yPercent: 0 },
+          { y: 0 },
           {
-            yPercent: 8,
+            y: () => Math.round((hero.offsetHeight || 0) * 0.05),
             ease: 'none',
             scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
           },
@@ -1120,6 +1123,20 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       )
     }
 
+    // Reel button halo pulsing off the play disc (2.4 s out, 1.5 s rest).
+    const reelBtn = root.querySelector<HTMLElement>('.reel-btn')
+    const halo = reelBtn?.querySelector<HTMLElement>('.reel-btn-halo')
+    if (reelBtn && halo) {
+      addLoop(
+        reelBtn,
+        gsap.fromTo(
+          halo,
+          { scale: 1, opacity: 0.6 },
+          { scale: 1.9, opacity: 0, duration: 2.4, ease: 'power2.out', repeat: -1, repeatDelay: 1.5 },
+        ),
+      )
+    }
+
     // Scroll cue arrow gently pulsing down (1.9 s per cycle).
     const cue = root.querySelector<HTMLElement>('.hero-cue span')
     if (cue) {
@@ -1224,6 +1241,66 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       setAmbientPaused = null
     }
   })
+
+  /* ---- Hero reel button: magnetic pull, tilt and glyph nudge on hover ---- */
+  mm.add(
+    '(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)',
+    () => {
+      const btn = root.querySelector<HTMLElement>('.reel-btn')
+      const glyph = btn?.querySelector<HTMLElement>('.reel-btn-icon svg')
+      if (!btn || !glyph) return
+      const clamp = gsap.utils.clamp
+      const xTo = gsap.quickTo(btn, 'x', { duration: 0.55, ease: 'power3' })
+      const yTo = gsap.quickTo(btn, 'y', { duration: 0.55, ease: 'power3' })
+      const rotTo = gsap.quickTo(btn, 'rotation', { duration: 0.65, ease: 'power3' })
+      const scaleXTo = gsap.quickTo(btn, 'scaleX', { duration: 0.4, ease: 'power3' })
+      const scaleYTo = gsap.quickTo(btn, 'scaleY', { duration: 0.4, ease: 'power3' })
+      const glyphTo = gsap.quickTo(glyph, 'x', { duration: 0.4, ease: 'power3' })
+      const PULL = 9
+      let center: { x: number; y: number } | null = null
+
+      const onEnter = (event: PointerEvent) => {
+        if (event.pointerType !== 'mouse') return
+        const r = btn.getBoundingClientRect()
+        // The button may still be easing back from a previous hover.
+        center = {
+          x: r.left + r.width / 2 - Number(gsap.getProperty(btn, 'x') ?? 0),
+          y: r.top + r.height / 2 - Number(gsap.getProperty(btn, 'y') ?? 0),
+        }
+        scaleXTo(1.04)
+        scaleYTo(1.04)
+        glyphTo(3)
+      }
+      const onMove = (event: PointerEvent) => {
+        if (!center || event.pointerType !== 'mouse') return
+        const dx = event.clientX - center.x
+        const dy = event.clientY - center.y
+        xTo(clamp(-PULL, PULL, dx * 0.22))
+        yTo(clamp(-PULL, PULL, dy * 0.3))
+        rotTo(clamp(-2.4, 2.4, dx * 0.03))
+        glyphTo(dx >= 0 ? 3 : 1)
+      }
+      const onLeave = () => {
+        center = null
+        xTo(0)
+        yTo(0)
+        rotTo(0)
+        scaleXTo(1)
+        scaleYTo(1)
+        glyphTo(0)
+      }
+      btn.addEventListener('pointerenter', onEnter)
+      btn.addEventListener('pointermove', onMove)
+      btn.addEventListener('pointerleave', onLeave)
+      btn.addEventListener('pointercancel', onLeave)
+      return () => {
+        btn.removeEventListener('pointerenter', onEnter)
+        btn.removeEventListener('pointermove', onMove)
+        btn.removeEventListener('pointerleave', onLeave)
+        btn.removeEventListener('pointercancel', onLeave)
+      }
+    },
+  )
 
   /* ---- Refresh trigger positions after layout changes ---- */
   let refreshTimer = 0
