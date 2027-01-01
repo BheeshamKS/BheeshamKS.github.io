@@ -21,8 +21,8 @@ export const site = {
   name: 'Bheesham Kumar Sajnani',
   nameLines: ['Bheesham Kumar', 'Sajnani'],
   wordmark: 'Bheesham',
-  role: '3D ANIMATOR AT AYDIEO INTERNATIONAL',
-  title: 'Bheesham Kumar Sajnani — 3D Animator, Software Developer',
+  role: '3D Animator · Software Developer',
+  title: 'Bheesham Kumar Sajnani — 3D Animator · Software Developer',
   nav: [
     { label: 'Work', href: '#work' },
     { label: 'Tools', href: '#tools' },
