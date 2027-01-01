@@ -1,0 +1,62 @@
+import { useEffect, useRef, useState } from 'react'
+import { site } from '../data/content'
+
+export default function Header() {
+  const headerRef = useRef<HTMLElement>(null)
+  const [scrolled, setScrolled] = useState(false)
+  const [active, setActive] = useState('')
+
+  useEffect(() => {
+    let frame = 0
+    const update = () => {
+      frame = 0
+      setScrolled(window.scrollY > 24)
+      // The active section is the last one whose top has passed a line a
+      // little below the header. Above the first section, nothing is active.
+      const headerHeight = headerRef.current?.offsetHeight ?? 64
+      const line = headerHeight + window.innerHeight * 0.3
+      let current = ''
+      for (const item of site.nav) {
+        const id = item.href.replace('#', '')
+        const section = document.getElementById(id)
+        if (section && section.getBoundingClientRect().top <= line) current = id
+      }
+      setActive((prev) => (prev === current ? prev : current))
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  return (
+    <header ref={headerRef} className={`site-header${scrolled ? ' is-scrolled' : ''}`}>
+      <div className="wrap site-header-inner">
+        <a className="wordmark" href="#top" aria-label={`${site.name}, back to top`}>
+          {site.wordmark}
+        </a>
+        <nav className="site-nav" aria-label="Main">
+          <ul>
+            {site.nav.map((item) => {
+              const id = item.href.replace('#', '')
+              return (
+                <li key={item.href}>
+                  <a href={item.href} aria-current={active === id ? 'location' : undefined}>
+                    {item.label}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+      </div>
+    </header>
+  )
+}
