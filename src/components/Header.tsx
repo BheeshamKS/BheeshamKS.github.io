@@ -21,6 +21,14 @@ export default function Header() {
         const section = document.getElementById(id)
         if (section && section.getBoundingClientRect().top <= line) current = id
       }
+      // On short viewports the last section may never reach the line, so at
+      // the very bottom of the page the last link is the active one.
+      if (
+        window.scrollY > 0 &&
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
+      ) {
+        current = site.nav[site.nav.length - 1].href.replace('#', '')
+      }
       setActive((prev) => (prev === current ? prev : current))
     }
     const onScroll = () => {
