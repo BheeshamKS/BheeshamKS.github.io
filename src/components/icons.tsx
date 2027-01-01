@@ -1,7 +1,7 @@
 export function PlayIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M8 5.2v13.6L19 12 8 5.2z" />
+      <path d="M6.5 5.2v13.6L17.5 12 6.5 5.2z" />
     </svg>
   )
 }

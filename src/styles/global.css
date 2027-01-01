@@ -567,16 +567,21 @@ p {
     color 0.3s ease;
 }
 
+/* The PlayIcon path is centred in its 24 unit viewBox, so a 1 px left margin
+   (0.5 px once grid centring splits it) gives the half-pixel optical nudge. */
 .reel-btn-icon svg {
   position: relative;
   z-index: 1;
   width: 14px;
   height: 14px;
-  margin-left: 2px;
+  margin-left: 1px;
   fill: currentColor;
 }
 
-/* GSAP pulses this ring out from the play disc at rest (hidden without motion). */
+/* GSAP pulses this ring out from the play disc at rest (hidden without motion).
+   It shares the disc's box and is centred on it; the tween caps the scale at
+   1.2 (50.4 px on the 42 px disc, 48 px on the 40 px phone disc), which leaves
+   at least 2 px between the ring's outer edge and the pill border. */
 .reel-btn-halo {
   position: absolute;
   inset: 0;
@@ -584,6 +589,7 @@ p {
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
+  transform-origin: 50% 50%;
 }
 
 .reel-btn:hover,

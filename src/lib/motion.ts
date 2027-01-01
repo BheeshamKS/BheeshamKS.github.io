@@ -1124,6 +1124,7 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
     }
 
     // Reel button halo pulsing off the play disc (2.4 s out, 1.5 s rest).
+    // The scale stops at 1.2 so the ring stays inside the pill border.
     const reelBtn = root.querySelector<HTMLElement>('.reel-btn')
     const halo = reelBtn?.querySelector<HTMLElement>('.reel-btn-halo')
     if (reelBtn && halo) {
@@ -1131,8 +1132,8 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
         reelBtn,
         gsap.fromTo(
           halo,
-          { scale: 1, opacity: 0.6 },
-          { scale: 1.9, opacity: 0, duration: 2.4, ease: 'power2.out', repeat: -1, repeatDelay: 1.5 },
+          { scale: 1, opacity: 0.7 },
+          { scale: 1.2, opacity: 0, duration: 2.4, ease: 'power2.out', repeat: -1, repeatDelay: 1.5 },
         ),
       )
     }
