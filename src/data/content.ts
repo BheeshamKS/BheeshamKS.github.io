@@ -133,6 +133,12 @@ export const videoCopy: Record<string, VideoCopy> = {
     description: 'Automotive animation study of the Hoonicorn.',
     category: 'Automotive',
   },
+  'iphone-16-pro-max': {
+    title: 'iPhone 16 Pro Max',
+    description:
+      'Product animation study of an iPhone 16 Pro Max, with colour variants, glass crystals and light effects.',
+    category: 'Product visualization',
+  },
   'keyboard-v1-denoised': {
     title: 'Keyboard',
     description: 'Product animation study of a keyboard.',

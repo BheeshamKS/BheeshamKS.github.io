@@ -48,6 +48,7 @@ OVERRIDES = {
 # Public share URLs are pinned to these slugs, so keep them readable.
 SLUG_OVERRIDES = {
     "BlenderInBlenderProductAnimation.mp4": "blender-in-blender",
+    "iPhone 16 Pro Max Product Animation - Enhanced 4K.mp4": "iphone-16-pro-max",
 }
 MAIN_PRESET = "slow"
 MAIN_AUDIO_BITRATE = "256k"

@@ -227,6 +227,18 @@
       "mp4": "/videos/blender-in-blender.mp4",
       "preview": "/videos/blender-in-blender-preview.mp4",
       "poster": "/videos/blender-in-blender.webp"
+    },
+    {
+      "slug": "iphone-16-pro-max",
+      "title": "iPhone 16 Pro Max",
+      "description": "",
+      "category": "Uncategorized",
+      "order": 20,
+      "featured": false,
+      "source": "iPhone 16 Pro Max Product Animation - Enhanced 4K.mp4",
+      "mp4": "/videos/iphone-16-pro-max.mp4",
+      "preview": "/videos/iphone-16-pro-max-preview.mp4",
+      "poster": "/videos/iphone-16-pro-max.webp"
     }
   ]
 }
