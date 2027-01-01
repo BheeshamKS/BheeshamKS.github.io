@@ -3,17 +3,24 @@
  *
  * - Content is visible by default. Every start state is set from JS, so the
  *   page works without JS and shows everything at once with reduced motion.
- * - One motion system: GSAP + ScrollTrigger load on demand after first paint
- *   (dynamic import). Ambient loops, the marquee and the player dialog all
- *   run on GSAP; global.css has no @keyframes.
- * - Loops pause when their section is off-screen or the tab is hidden.
- * - Scroll reveals run once (once: true): nothing re-animates on scroll back.
- * - All motion sits inside gsap.matchMedia('(prefers-reduced-motion: no-preference)');
- *   with reduced motion GSAP is not loaded at all and the page is static.
+ * - One motion system: GSAP + ScrollTrigger + SplitText + ScrollSmoother load
+ *   on demand after first paint (dynamic import). Ambient loops, the marquee
+ *   and the player dialog all run on GSAP; global.css has no @keyframes.
+ * - Every reveal is reversible: it plays when its element enters the viewport
+ *   from either direction and reverses when it leaves, so it works on the 1st
+ *   and the 20th pass without a refresh (toggleActions: play reverse ...).
+ *   Scroll-linked motion (bar fills, timeline line, hero and preview
+ *   parallax, scroll progress) is scrubbed to scroll position.
+ * - Only transform, opacity and clip-path are animated. One set of eases,
+ *   durations and staggers keeps the motion consistent.
+ * - ScrollSmoother gently smooths wheel scrolling on desktop; touch scrolling
+ *   stays native. With reduced motion GSAP is not loaded at all.
  */
 
 const EASE = 'expo.out'
 const EASE_SOFT = 'power3.out'
+const D = { micro: 0.65, base: 0.9, slow: 1.05 }
+const STAGGER = { word: 0.06, line: 0.075, item: 0.08 }
 
 export function prefersReducedMotion(): boolean {
   return (
@@ -30,29 +37,47 @@ type Bundle = {
   gsap: any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ScrollTrigger: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ScrollSmoother: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  SplitText: any
 }
 
 let bundle: Bundle | null = null
 let loading: Promise<Bundle> | null = null
 
+function pick(mod: unknown, name: string): unknown {
+  const m = mod as Record<string, unknown>
+  return m[name] ?? (m.default as Record<string, unknown> | undefined)?.[name] ?? m.default
+}
+
 async function loadBundle(): Promise<Bundle> {
   if (bundle) return bundle
   if (!loading) {
-    loading = Promise.all([import('gsap'), import('gsap/ScrollTrigger')]).then(
-      ([g, s]) => {
-        const gsap = (g as { gsap?: unknown }).gsap ?? (g as { default?: unknown }).default
-        const ScrollTrigger =
-          (s as { ScrollTrigger?: unknown }).ScrollTrigger ?? (s as { default?: unknown }).default
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const gsapApi = gsap as any
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const stApi = ScrollTrigger as any
-        gsapApi.registerPlugin(stApi)
-        gsapApi.defaults({ ease: EASE, duration: 0.8 })
-        bundle = { gsap: gsapApi, ScrollTrigger: stApi }
-        return bundle
-      },
-    )
+    loading = Promise.all([
+      import('gsap'),
+      import('gsap/ScrollTrigger'),
+      import('gsap/ScrollSmoother'),
+      import('gsap/SplitText'),
+    ]).then(([g, s, sm, sp]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const gsapApi = pick(g, 'gsap') as any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const stApi = pick(s, 'ScrollTrigger') as any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const smootherApi = pick(sm, 'ScrollSmoother') as any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const splitApi = pick(sp, 'SplitText') as any
+      gsapApi.registerPlugin(stApi, smootherApi, splitApi)
+      gsapApi.defaults({ ease: EASE, duration: D.base })
+      bundle = {
+        gsap: gsapApi,
+        ScrollTrigger: stApi,
+        ScrollSmoother: smootherApi,
+        SplitText: splitApi,
+      }
+      return bundle
+    })
   }
   return loading
 }
@@ -72,47 +97,6 @@ export function preloadMotion(): Promise<void> {
     () => undefined,
     () => undefined,
   )
-}
-
-/* ---------- word splitting for headings (never per letter) ---------- */
-
-type Split = { words: HTMLElement[]; restore: () => void }
-
-function splitWords(el: HTMLElement): Split | null {
-  if (el.dataset.mSplit === '1') return null
-  const text = el.textContent ?? ''
-  if (!text.trim() || el.children.length > 0) return null
-  const original = el.innerHTML
-  // Screen readers get the whole heading as one label. The word spans are
-  // hidden from assistive tech, so the heading is never read word by word.
-  el.setAttribute('aria-label', text.replace(/\s+/g, ' ').trim())
-  el.dataset.mSplit = '1'
-  el.textContent = ''
-  const words: HTMLElement[] = []
-  for (const part of text.split(/(\s+)/)) {
-    if (!part) continue
-    if (/^\s+$/.test(part)) {
-      el.appendChild(document.createTextNode(part))
-      continue
-    }
-    const mask = document.createElement('span')
-    mask.className = 'm-word'
-    mask.setAttribute('aria-hidden', 'true')
-    const inner = document.createElement('span')
-    inner.className = 'm-word-i'
-    inner.textContent = part
-    mask.appendChild(inner)
-    el.appendChild(mask)
-    words.push(inner)
-  }
-  return {
-    words,
-    restore: () => {
-      el.innerHTML = original
-      el.removeAttribute('aria-label')
-      delete el.dataset.mSplit
-    },
-  }
 }
 
 /* ---------- pointer-follow glow (tiny, no GSAP needed) ---------- */
@@ -277,7 +261,7 @@ export function animatePlayerClose(dialog: HTMLElement): Promise<void> | null {
   })
 }
 
-/* ---------- scroll reveals + hero sequence ---------- */
+/* ---------- scroll reveals, loops and scroll-linked motion ---------- */
 
 type Cleanup = () => void
 
@@ -292,87 +276,255 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
   }
   if (prefersReducedMotion()) return () => {}
 
-  const { gsap, ScrollTrigger } = b
-  const splits: Split[] = []
-  let disposed = false
+  const { gsap, ScrollTrigger, ScrollSmoother, SplitText } = b
 
   const toArray = <T extends Element>(selector: string, scope?: Element): T[] =>
     gsap.utils.toArray(selector, scope) as T[]
 
-  const splitAll = (selector: string) => {
-    toArray<HTMLElement>(selector, root).forEach((el) => {
-      const split = splitWords(el)
-      if (split) {
-        splits.push(split)
-        gsap.set(split.words, { yPercent: 120 })
-      }
-    })
+  // Give the web fonts a short moment so word and line splits use the final
+  // metrics. SplitText also re-splits lines when fonts finish later.
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await Promise.race([
+      document.fonts.ready.catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 600)),
+    ])
+  }
+  if (prefersReducedMotion()) return () => {}
+
+  const triggers = new Set<unknown>()
+  const registerTrigger = (st: unknown) => {
+    if (st) triggers.add(st)
+    return st
   }
 
-  splitAll('.section-name')
-  splitAll('.feature-title')
-  splitAll('.software-name')
-  splitAll('.experience-company')
-  splitAll('.experience-role-title')
-  splitAll('.education-qualification')
+  const liveTriggers = () => {
+    const all = ScrollTrigger.getAll() as unknown[]
+    return Array.from(triggers).filter((st) => all.includes(st)) as {
+      disable: (revert?: boolean, allowAnimation?: boolean) => void
+      enable: () => void
+    }[]
+  }
 
-  const ctx = gsap.context(() => {
-    const mm = gsap.matchMedia()
+  let smoother: {
+    kill: () => void
+    paused: (value: boolean) => void
+    scrollTo: (target: Element | number, smooth?: boolean, position?: string) => void
+  } | null = null
+  let setAmbientPaused: ((value: boolean) => void) | null = null
+  let disposed = false
+  let locked = false
 
-    /* All motion is created only for visitors who allow motion. With reduced
-       motion GSAP is not loaded at all; if the setting changes at runtime,
-       matchMedia reverts every tween to the static page. */
-    mm.add('(prefers-reduced-motion: no-preference)', () => {
-    /* Reveal helper: runs once when the trigger enters, at `top <start>`. */
-    const once = (
-      trigger: Element | string,
-      start: string,
-      build: (tl: ReturnType<typeof gsap.timeline>) => void,
-      delay = 0,
-    ) => {
-      ScrollTrigger.create({
-        trigger,
-        start,
-        once: true,
-        onEnter: () => {
-          const tl = gsap.timeline({
-            defaults: { ease: EASE, duration: 0.8 },
-            delay,
+  const mm = gsap.matchMedia()
+
+  /* ---- ScrollSmoother (desktop, fine pointer only; touch scroll native) ---- */
+  mm.add(
+    '(prefers-reduced-motion: no-preference) and (min-width: 1000px) and (hover: hover) and (pointer: fine)',
+    () => {
+      const wrapper = document.getElementById('smooth-wrapper')
+      const content = document.getElementById('smooth-content')
+      if (!wrapper || !content) return
+      try {
+        smoother = ScrollSmoother.create({
+          wrapper,
+          content,
+          smooth: 1.15,
+          smoothTouch: 0,
+          effects: false,
+          normalizeScroll: false,
+          ignoreMobileResize: true,
+        })
+      } catch {
+        smoother = null
+        return
+      }
+
+      // In-page links glide with the smoother and land below the header.
+      const onClick = (event: MouseEvent) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return
+        }
+        const link =
+          event.target instanceof Element
+            ? event.target.closest<HTMLAnchorElement>('a[href^="#"]')
+            : null
+        if (!link) return
+        const hash = link.getAttribute('href') ?? ''
+        if (hash.length < 2) return
+        const target =
+          document.getElementById(hash.slice(1)) ?? document.querySelector(hash)
+        if (!target || !smoother) return
+        event.preventDefault()
+        const offset = window.innerWidth <= 620 ? 100 : 56
+        smoother.scrollTo(target, true, `top ${offset}px`)
+        try {
+          history.pushState(null, '', hash)
+        } catch {
+          /* ignore */
+        }
+      }
+      document.addEventListener('click', onClick)
+      ScrollTrigger.refresh()
+
+      return () => {
+        document.removeEventListener('click', onClick)
+        smoother?.kill()
+        smoother = null
+      }
+    },
+  )
+
+  /* ---- Reveals: headings by word (masked), body by line, items in turn ---- */
+  const setupReveals = (isMobile: boolean) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const splits: any[] = []
+    const wordSplits = new Map<HTMLElement, Element[]>()
+    const dist = (desktop: number, mobile: number) => (isMobile ? mobile : desktop)
+
+    const heading = (selector: string) => {
+      toArray<HTMLElement>(selector, root).forEach((el) => {
+        try {
+          const split = SplitText.create(el, {
+            type: 'words',
+            mask: 'words',
+            // No aria-hidden on the words: the real split words stay in the
+            // DOM with their spaces, so screen readers read the heading.
+            aria: 'none',
+            wordsClass: 'split-w',
           })
-          build(tl)
-        },
+          split.masks?.forEach((m: HTMLElement) => m.classList.add('split-mask'))
+          splits.push(split)
+          wordSplits.set(el, split.words as Element[])
+        } catch {
+          /* leave the heading as plain text */
+        }
       })
     }
 
-    /* ---- 1. Hero load sequence ---------------------------------- */
+    heading('.section-name')
+    heading('.feature-title')
+    heading('.software-name')
+    heading('.experience-company')
+    heading('.experience-role-title')
+    heading('.education-qualification')
+    heading('.tile-title')
+
+    const lineReveal = (selector: string) => {
+      toArray<HTMLElement>(selector, root).forEach((el) => {
+        try {
+          const split = SplitText.create(el, {
+            type: 'lines',
+            autoSplit: true,
+            linesClass: 'split-line',
+            aria: 'none',
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            onSplit(self: any) {
+              const tl = gsap.timeline({
+                defaults: { ease: EASE, duration: D.base },
+                scrollTrigger: {
+                  trigger: el,
+                  start: 'top 88%',
+                  toggleActions: 'play reverse play reverse',
+                },
+              })
+              tl.fromTo(
+                self.lines,
+                { opacity: 0, y: dist(36, 24) },
+                { opacity: 1, y: 0, duration: D.base, stagger: STAGGER.line },
+              )
+              registerTrigger(tl.scrollTrigger)
+              return tl
+            },
+          })
+          splits.push(split)
+        } catch {
+          /* leave the paragraph as plain text */
+        }
+      })
+    }
+
+    lineReveal('.feature-desc')
+    lineReveal('.software-tagline')
+    lineReveal('.software-desc')
+    lineReveal('.experience-role-desc')
+    lineReveal('.experience-summary')
+    lineReveal('.education-institution')
+    lineReveal('.about-text p')
+    lineReveal('.contact-line')
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const reveal = (trigger: Element, build: (tl: any) => void, start = 'top 88%') => {
+      const tl = gsap.timeline({
+        defaults: { ease: EASE, duration: D.base },
+        scrollTrigger: {
+          trigger,
+          start,
+          toggleActions: 'play reverse play reverse',
+        },
+      })
+      build(tl)
+      registerTrigger(tl.scrollTrigger)
+      return tl
+    }
+
+    const wordsOf = (el: Element | null | undefined) =>
+      el ? (wordSplits.get(el as HTMLElement) ?? []) : []
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const riseWords = (tl: any, words: Element[], at = 0, stagger = STAGGER.word) => {
+      if (words.length) {
+        tl.fromTo(
+          words,
+          { yPercent: 120 },
+          { yPercent: 0, duration: 0.95, stagger, ease: EASE },
+          at,
+        )
+      }
+    }
+
+    /* ---- Hero: lines, media, copy. Replays when the hero re-enters. ---- */
     const hero = root.querySelector<HTMLElement>('.hero')
     if (hero) {
       const lines = toArray<HTMLElement>('.hero-line-inner', hero)
       const fades = toArray<HTMLElement>('.hero-fade', hero)
-      const media = hero.querySelector<HTMLElement>('.hero-media .media')
-      const header = root.querySelector<HTMLElement>('.site-header')
-      const nearTop = window.scrollY < 40
-
-      const tl = gsap.timeline({ defaults: { ease: EASE }, delay: 0.04 })
+      const heroMedia = hero.querySelector<HTMLElement>('.hero-media .media')
+      const tl = gsap.timeline({
+        defaults: { ease: EASE },
+        delay: 0.05,
+        scrollTrigger: {
+          trigger: hero,
+          // Start at the viewport bottom so the hero is already inside its
+          // active range at scrollY 0 and the intro plays on load. With
+          // 'top top' the trigger sits on its start edge and never fires.
+          start: 'top bottom',
+          end: 'bottom top',
+          toggleActions: 'play reverse play reverse',
+        },
+      })
       if (lines.length) {
-        gsap.set(lines, { yPercent: 108 })
-        tl.to(lines, { yPercent: 0, duration: 1.15, stagger: 0.09 }, 0)
+        tl.fromTo(lines, { yPercent: 112 }, { yPercent: 0, duration: 1.15, stagger: 0.1 }, 0)
       }
-      if (media) {
-        gsap.set(media, { scale: 1.06 })
-        tl.to(media, { scale: 1, duration: 1.6 }, 0)
-      }
-      if (header && nearTop) {
-        gsap.set(header, { autoAlpha: 0, y: -12 })
-        tl.to(header, { autoAlpha: 1, y: 0, duration: 0.75, ease: EASE_SOFT }, 0.38)
+      if (heroMedia) {
+        tl.fromTo(heroMedia, { scale: 1.08 }, { scale: 1, duration: 1.5 }, 0)
       }
       if (fades.length) {
-        gsap.set(fades, { autoAlpha: 0, y: 22 })
-        tl.to(fades, { autoAlpha: 1, y: 0, duration: 0.8, stagger: 0.09 }, 0.42)
+        tl.fromTo(
+          fades,
+          { opacity: 0, y: dist(28, 20) },
+          { opacity: 1, y: 0, duration: 0.9, stagger: 0.09 },
+          0.42,
+        )
       }
+      registerTrigger(tl.scrollTrigger)
     }
 
-    /* ---- 2. Section bars: rule draw, number, words, meta, counter ---- */
+    /* ---- Section bars: rule draw, number, words, meta, counter ---- */
     toArray<HTMLElement>('.section-bar', root).forEach((bar) => {
       const rule = bar.querySelector<HTMLElement>('.bar-rule')
       const index = bar.querySelector<HTMLElement>('.section-index')
@@ -380,12 +532,7 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       const meta = bar.querySelector<HTMLElement>('.section-meta')
       const count = bar.querySelector<HTMLElement>('.section-count')
       const fill = bar.querySelector<HTMLElement>('.bar-fill')
-      const words = toArray<HTMLElement>('.section-name .m-word-i', bar)
-
-      if (rule) gsap.set(rule, { scaleX: 0 })
-      if (index) gsap.set(index, { autoAlpha: 0, y: 10 })
-      if (slash) gsap.set(slash, { autoAlpha: 0 })
-      if (meta) gsap.set(meta, { autoAlpha: 0, y: 10 })
+      const words = wordsOf(bar.querySelector('.section-name'))
 
       // Accent bar fills with scroll progress (continuous, tied to scroll).
       if (fill) {
@@ -397,226 +544,503 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
             ease: 'none',
             scrollTrigger: {
               trigger: bar,
-              start: 'top 92%',
-              end: 'bottom 45%',
+              start: 'top 94%',
+              end: 'bottom 52%',
               scrub: 0.4,
             },
           },
         )
       }
 
-      once(bar, 'top 90%', (tl) => {
-        if (rule) tl.to(rule, { scaleX: 1, duration: 0.95 }, 0)
-        if (index) tl.to(index, { autoAlpha: 1, y: 0, duration: 0.6, ease: EASE_SOFT }, 0.05)
-        if (slash) tl.to(slash, { autoAlpha: 1, duration: 0.5 }, 0.1)
-        if (words.length) tl.to(words, { yPercent: 0, duration: 0.7, stagger: 0.04 }, 0.12)
-        if (meta) tl.to(meta, { autoAlpha: 1, y: 0, duration: 0.5, ease: EASE_SOFT }, 0.22)
-        if (count) {
-          const target = Number(count.dataset.count ?? '0')
-          const state = { v: 0 }
-          count.textContent = '00'
-          tl.to(
-            state,
-            {
-              v: target,
-              duration: 0.7,
-              ease: 'power2.out',
-              onUpdate: () => {
-                count.textContent = String(Math.round(state.v)).padStart(2, '0')
+      reveal(
+        bar,
+        (tl) => {
+          if (rule) tl.fromTo(rule, { scaleX: 0 }, { scaleX: 1, duration: 0.95 }, 0)
+          if (index) {
+            tl.fromTo(
+              index,
+              { opacity: 0, y: 14 },
+              { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+              0.04,
+            )
+          }
+          if (slash) tl.fromTo(slash, { opacity: 0 }, { opacity: 1, duration: D.micro }, 0.1)
+          riseWords(tl, words, 0.08)
+          if (meta) {
+            tl.fromTo(
+              meta,
+              { opacity: 0, y: 12 },
+              { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+              0.18,
+            )
+          }
+          if (count) {
+            const target = Number(count.dataset.count ?? '0')
+            const state = { v: 0 }
+            const write = (v: number) => {
+              count.textContent = String(Math.round(v)).padStart(2, '0')
+            }
+            tl.fromTo(
+              state,
+              { v: 0 },
+              {
+                v: target,
+                duration: 0.9,
+                ease: 'power2.out',
+                onUpdate: () => write(state.v),
+                onComplete: () => write(target),
               },
-              onComplete: () => {
-                count.textContent = String(target).padStart(2, '0')
-              },
-            },
-            0.25,
-          )
-        }
-      })
+              0.2,
+            )
+          }
+        },
+        'top 92%',
+      )
     })
 
-    /* ---- 3. Selected work: media mask, words, copy, badge ---- */
+    /* ---- Selected work: media, words, copy, badge ---- */
     toArray<HTMLElement>('.feature', root).forEach((feature) => {
       const media = feature.querySelector<HTMLElement>('.feature-media-col .media')
       const badge = feature.querySelector<HTMLElement>('.media-hit .media-badge')
-      const copy = toArray<HTMLElement>('.feature-desc, .feature-actions', feature)
-      const words = toArray<HTMLElement>('.feature-title .m-word-i', feature)
+      const actions = toArray<HTMLElement>('.feature-actions > *', feature)
+      const titleWords = wordsOf(feature.querySelector('.feature-title'))
 
-      if (media) gsap.set(media, { scale: 1.06, autoAlpha: 0 })
-      if (badge) gsap.set(badge, { scale: 0.6, autoAlpha: 0 })
-      if (copy.length) gsap.set(copy, { autoAlpha: 0, y: 20 })
-
-      once(feature, 'top 82%', (tl) => {
-        if (media) tl.to(media, { scale: 1, autoAlpha: 1, duration: 1.1 }, 0)
-        if (words.length) tl.to(words, { yPercent: 0, duration: 0.7, stagger: 0.04 }, 0.12)
-        if (copy.length) tl.to(copy, { autoAlpha: 1, y: 0, duration: 0.6, stagger: 0.05 }, 0.25)
-        if (badge) tl.to(badge, { scale: 1, autoAlpha: 1, duration: 0.6 }, 0.55)
-      })
+      reveal(
+        feature,
+        (tl) => {
+          if (media) {
+            tl.fromTo(
+              media,
+              { opacity: 0, y: dist(64, 42), scale: 1.08 },
+              { opacity: 1, y: 0, scale: 1, duration: D.slow },
+              0,
+            )
+          }
+          riseWords(tl, titleWords, 0.12)
+          if (actions.length) {
+            tl.fromTo(
+              actions,
+              { opacity: 0, y: 22 },
+              { opacity: 1, y: 0, duration: 0.7, stagger: 0.08 },
+              0.28,
+            )
+          }
+          if (badge) {
+            tl.fromTo(
+              badge,
+              { opacity: 0, scale: 0.5 },
+              { opacity: 1, scale: 1, duration: 0.65 },
+              0.5,
+            )
+          }
+        },
+        'top 84%',
+      )
     })
 
-    /* ---- 4. More work: grid tiles ---- */
+    /* ---- More work: grid cards, staggered by column ---- */
     const gridCols = () => (window.innerWidth > 1000 ? 3 : window.innerWidth > 620 ? 2 : 1)
     const cols = gridCols()
     toArray<HTMLElement>('.work-grid li', root).forEach((li, i) => {
       const media = li.querySelector<HTMLElement>('.tile-media .media')
       const badge = li.querySelector<HTMLElement>('.media-badge')
-      const texts = toArray<HTMLElement>('.tile-title, .tile-cat, .tile-desc', li)
+      const titleWords = wordsOf(li.querySelector('.tile-title'))
+      const meta = toArray<HTMLElement>('.tile-cat, .tile-desc', li)
+      const base = cols > 1 ? (i % cols) * (isMobile ? 0.05 : 0.08) : 0
 
-      if (media) gsap.set(media, { scale: 1.06, autoAlpha: 0 })
-      if (badge) gsap.set(badge, { scale: 0.6, autoAlpha: 0 })
-      if (texts.length) gsap.set(texts, { autoAlpha: 0, y: 16 })
-
-      const delay = cols > 1 ? (i % cols) * 0.07 : 0
-      once(
+      reveal(
         li,
-        'top 90%',
         (tl) => {
-          if (media) tl.to(media, { scale: 1, autoAlpha: 1, duration: 0.95 }, 0)
-          if (badge) tl.to(badge, { scale: 1, autoAlpha: 1, duration: 0.55 }, 0.35)
-          if (texts.length) tl.to(texts, { autoAlpha: 1, y: 0, duration: 0.65, stagger: 0.04 }, 0.12)
+          if (media) {
+            tl.fromTo(
+              media,
+              { opacity: 0, y: dist(52, 36), scale: 1.07 },
+              { opacity: 1, y: 0, scale: 1, duration: D.slow },
+              base,
+            )
+          }
+          riseWords(tl, titleWords, base + 0.08, 0.04)
+          if (meta.length) {
+            tl.fromTo(
+              meta,
+              { opacity: 0, y: 18 },
+              { opacity: 1, y: 0, duration: 0.7, stagger: 0.06 },
+              base + 0.14,
+            )
+          }
+          if (badge) {
+            tl.fromTo(
+              badge,
+              { opacity: 0, scale: 0.5 },
+              { opacity: 1, scale: 1, duration: 0.6 },
+              base + 0.34,
+            )
+          }
         },
-        delay,
+        'top 90%',
       )
     })
 
-    /* ---- 5. Tools: reveal the strip wrapper only (3D code is separate) ---- */
-    const slot = root.querySelector<HTMLElement>('#tools .tool-tiles-slot')
+    /* ---- Tools: reveal the strip wrapper (3D code is separate) ---- */
+    const slot = root.querySelector<HTMLElement>('.tool-tiles-slot')
     if (slot) {
-      gsap.set(slot, { autoAlpha: 0, scale: 0.97 })
-      once(slot, 'top 86%', (tl) => {
-        tl.to(slot, { autoAlpha: 1, scale: 1, duration: 1.0 }, 0)
-      })
-    }
-
-    /* ---- 6. Software I made ---- */
-    toArray<HTMLElement>('.software-item', root).forEach((item) => {
-      const words = toArray<HTMLElement>('.software-name .m-word-i', item)
-      const copy = toArray<HTMLElement>(
-        '.software-tagline, .software-desc, .software-meta, .software-links',
-        item,
-      )
-      if (copy.length) gsap.set(copy, { autoAlpha: 0, y: 18 })
-
-      once(item, 'top 84%', (tl) => {
-        if (words.length) tl.to(words, { yPercent: 0, duration: 0.7, stagger: 0.04 }, 0)
-        if (copy.length) tl.to(copy, { autoAlpha: 1, y: 0, duration: 0.6, stagger: 0.05 }, 0.12)
-      })
-    })
-
-    /* ---- 7. Experience ---- */
-    toArray<HTMLElement>('.experience-item', root).forEach((item, i) => {
-      const companyWords = toArray<HTMLElement>('.experience-company .m-word-i', item)
-      const location = item.querySelector<HTMLElement>('.experience-location')
-      const roles = toArray<HTMLElement>('.experience-role', item)
-      const summary = item.querySelector<HTMLElement>('.experience-summary')
-      if (location) gsap.set(location, { autoAlpha: 0, y: 10 })
-      if (summary) gsap.set(summary, { autoAlpha: 0, y: 16 })
-      roles.forEach((role) => {
-        const dates = role.querySelector<HTMLElement>('.experience-role-dates')
-        const desc = role.querySelector<HTMLElement>('.experience-role-desc')
-        if (dates) gsap.set(dates, { autoAlpha: 0, y: 10 })
-        if (desc) gsap.set(desc, { autoAlpha: 0, y: 16 })
-      })
-
-      once(
-        item,
-        'top 84%',
+      reveal(
+        slot,
         (tl) => {
-          if (companyWords.length) {
-            tl.to(companyWords, { yPercent: 0, duration: 0.65, stagger: 0.05 }, 0)
-          }
-          if (location) {
-            tl.to(location, { autoAlpha: 1, y: 0, duration: 0.5, ease: EASE_SOFT }, 0.06)
-          }
-          let at = 0.1
-          roles.forEach((role) => {
-            const titleWords = toArray<HTMLElement>('.experience-role-title .m-word-i', role)
-            const dates = role.querySelector<HTMLElement>('.experience-role-dates')
-            const desc = role.querySelector<HTMLElement>('.experience-role-desc')
-            if (titleWords.length) {
-              tl.to(titleWords, { yPercent: 0, duration: 0.6, stagger: 0.04 }, at)
-            }
-            if (dates) tl.to(dates, { autoAlpha: 1, y: 0, duration: 0.5, ease: EASE_SOFT }, at + 0.04)
-            if (desc) tl.to(desc, { autoAlpha: 1, y: 0, duration: 0.6 }, at + 0.08)
-            at += 0.14
-          })
-          if (summary) tl.to(summary, { autoAlpha: 1, y: 0, duration: 0.6 }, at)
+          tl.fromTo(
+            slot,
+            { opacity: 0, y: dist(48, 34), scale: 0.96 },
+            { opacity: 1, y: 0, scale: 1, duration: D.slow },
+            0,
+          )
         },
-        (i % 2) * 0.05,
-      )
-    })
-
-    /* ---- 8. Education ---- */
-    toArray<HTMLElement>('.education-item', root).forEach((item, i) => {
-      const words = toArray<HTMLElement>('.education-qualification .m-word-i', item)
-      const institution = item.querySelector<HTMLElement>('.education-institution')
-      const dates = item.querySelector<HTMLElement>('.education-dates')
-      if (institution) gsap.set(institution, { autoAlpha: 0, y: 14 })
-      if (dates) gsap.set(dates, { autoAlpha: 0, y: 10 })
-
-      once(
-        item,
         'top 86%',
-        (tl) => {
-          if (words.length) tl.to(words, { yPercent: 0, duration: 0.65, stagger: 0.05 }, 0)
-          if (institution) tl.to(institution, { autoAlpha: 1, y: 0, duration: 0.6 }, 0.08)
-          if (dates) tl.to(dates, { autoAlpha: 1, y: 0, duration: 0.5, ease: EASE_SOFT }, 0.14)
-        },
-        (i % 2) * 0.06,
       )
-    })
-
-    /* ---- 9. About ---- */
-    toArray<HTMLElement>('.about-text p', root).forEach((p) => {
-      gsap.set(p, { autoAlpha: 0, y: 26 })
-      once(p, 'top 86%', (tl) => {
-        tl.to(p, { autoAlpha: 1, y: 0, duration: 0.65 }, 0)
-      })
-    })
-    toArray<HTMLElement>('.about-facts .fact', root).forEach((fact, i) => {
-      gsap.set(fact, { autoAlpha: 0, y: 16 })
-      once(
-        fact,
-        'top 90%',
-        (tl) => {
-          tl.to(fact, { autoAlpha: 1, y: 0, duration: 0.65, ease: EASE_SOFT }, 0)
-        },
-        (i % 2) * 0.06,
-      )
-    })
-
-    /* ---- 10. Contact + footer ---- */
-    const contactLine = root.querySelector<HTMLElement>('.contact-line')
-    if (contactLine) {
-      gsap.set(contactLine, { autoAlpha: 0, y: 22 })
-      once(contactLine, 'top 88%', (tl) => {
-        tl.to(contactLine, { autoAlpha: 1, y: 0, duration: 0.6 }, 0)
-      })
     }
-    const email = root.querySelector<HTMLElement>('.contact-email')
-    if (email) {
-      const startY = () => email.offsetHeight + 48
-      gsap.set(email, { y: startY })
-      once(email, 'top 92%', (tl) => {
-        tl.to(email, { y: 0, duration: 0.7 }, 0)
+
+    /* ---- Software I made: rows slide in, one after another ---- */
+    toArray<HTMLElement>('.software-item', root).forEach((item, i) => {
+      const words = wordsOf(item.querySelector('.software-name'))
+      const meta = item.querySelector<HTMLElement>('.software-meta')
+      const links = toArray<HTMLElement>('.software-links .link', item)
+      const base = i * (isMobile ? 0.04 : 0.07)
+
+      reveal(
+        item,
+        (tl) => {
+          tl.fromTo(
+            item,
+            { opacity: 0, y: dist(48, 34) },
+            { opacity: 1, y: 0, duration: D.slow },
+            base,
+          )
+          riseWords(tl, words, base + 0.06)
+          if (meta) {
+            tl.fromTo(
+              meta,
+              { opacity: 0, y: 16 },
+              { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+              base + 0.22,
+            )
+          }
+          if (links.length) {
+            tl.fromTo(
+              links,
+              { opacity: 0, y: 18 },
+              { opacity: 1, y: 0, duration: 0.65, stagger: 0.07 },
+              base + 0.3,
+            )
+          }
+        },
+        'top 86%',
+      )
+    })
+
+    /* ---- Experience: timeline line draws with scroll; items slide in ---- */
+    const expList = root.querySelector<HTMLElement>('.experience-list')
+    const expLine = root.querySelector<HTMLElement>('.experience-line span')
+    if (expList && expLine) {
+      gsap.fromTo(
+        expLine,
+        { scaleY: 0 },
+        {
+          scaleY: 1,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: expList,
+            start: 'top 78%',
+            end: 'bottom 68%',
+            scrub: 0.5,
+          },
+        },
+      )
+    }
+
+    toArray<HTMLElement>('.experience-item', root).forEach((item, i) => {
+      const companyWords = wordsOf(item.querySelector('.experience-company'))
+      const location = item.querySelector<HTMLElement>('.experience-location')
+      const base = i * (isMobile ? 0.05 : 0.1)
+
+      reveal(
+        item,
+        (tl) => {
+          tl.fromTo(
+            item,
+            { opacity: 0, y: dist(52, 36) },
+            { opacity: 1, y: 0, duration: D.slow },
+            base,
+          )
+          riseWords(tl, companyWords, base + 0.06)
+          if (location) {
+            tl.fromTo(
+              location,
+              { opacity: 0, y: 12 },
+              { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+              base + 0.16,
+            )
+          }
+        },
+        'top 84%',
+      )
+
+      toArray<HTMLElement>('.experience-role', item).forEach((role, r) => {
+        const titleWords = wordsOf(role.querySelector('.experience-role-title'))
+        const dates = role.querySelector<HTMLElement>('.experience-role-dates')
+        reveal(
+          role,
+          (tl) => {
+            riseWords(tl, titleWords, r * 0.07 + 0.02, 0.05)
+            if (dates) {
+              tl.fromTo(
+                dates,
+                { opacity: 0, y: 10 },
+                { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+                r * 0.07 + 0.1,
+              )
+            }
+          },
+          'top 88%',
+        )
       })
+    })
+
+    /* ---- Education: items slide in, one after another ---- */
+    toArray<HTMLElement>('.education-item', root).forEach((item, i) => {
+      const words = wordsOf(item.querySelector('.education-qualification'))
+      const dates = item.querySelector<HTMLElement>('.education-dates')
+      const base = i * (isMobile ? 0.06 : 0.12)
+
+      reveal(
+        item,
+        (tl) => {
+          tl.fromTo(
+            item,
+            { opacity: 0, y: dist(46, 32) },
+            { opacity: 1, y: 0, duration: D.slow },
+            base,
+          )
+          riseWords(tl, words, base + 0.06)
+          if (dates) {
+            tl.fromTo(
+              dates,
+              { opacity: 0, y: 10 },
+              { opacity: 1, y: 0, duration: D.micro, ease: EASE_SOFT },
+              base + 0.18,
+            )
+          }
+        },
+        'top 86%',
+      )
+    })
+
+    /* ---- About facts ---- */
+    const facts = toArray<HTMLElement>('.about-facts .fact', root)
+    if (facts.length) {
+      const wrap = root.querySelector<HTMLElement>('.about-facts') ?? facts[0]
+      reveal(
+        wrap,
+        (tl) => {
+          tl.fromTo(
+            facts,
+            { opacity: 0, y: 26 },
+            { opacity: 1, y: 0, duration: 0.75, stagger: STAGGER.item + 0.02, ease: EASE_SOFT },
+            0,
+          )
+        },
+        'top 90%',
+      )
+    }
+
+    /* ---- Contact + footer ---- */
+    const emailWrap = root.querySelector<HTMLElement>('.contact-email-wrap')
+    const email = root.querySelector<HTMLElement>('.contact-email')
+    if (emailWrap && email) {
+      reveal(
+        emailWrap,
+        (tl) => {
+          tl.fromTo(
+            email,
+            { yPercent: 118, opacity: 0 },
+            { yPercent: 0, opacity: 1, duration: D.slow },
+            0,
+          )
+        },
+        'top 92%',
+      )
     }
     const socials = toArray<HTMLElement>('.contact-socials li', root)
     if (socials.length) {
-      gsap.set(socials, { autoAlpha: 0, y: 14 })
-      once(socials[0], 'top 94%', (tl) => {
-        tl.to(socials, { autoAlpha: 1, y: 0, duration: 0.6, stagger: 0.05, ease: EASE_SOFT }, 0)
-      })
+      const wrap = root.querySelector<HTMLElement>('.contact-socials') ?? socials[0]
+      reveal(
+        wrap,
+        (tl) => {
+          tl.fromTo(
+            socials,
+            { opacity: 0, y: 22 },
+            { opacity: 1, y: 0, duration: 0.7, stagger: 0.08, ease: EASE_SOFT },
+            0,
+          )
+        },
+        'top 94%',
+      )
     }
     const footer = root.querySelector<HTMLElement>('.site-footer')
     const footerCopy = toArray<HTMLElement>('.site-footer-inner p', root)
     if (footer && footerCopy.length) {
-      gsap.set(footerCopy, { autoAlpha: 0, y: 12 })
-      once(footer, 'top 97%', (tl) => {
-        tl.to(footerCopy, { autoAlpha: 1, y: 0, duration: 0.5, stagger: 0.05, ease: EASE_SOFT }, 0)
-      })
+      reveal(
+        footer,
+        (tl) => {
+          tl.fromTo(
+            footerCopy,
+            { opacity: 0, y: 16 },
+            { opacity: 1, y: 0, duration: 0.65, stagger: 0.08, ease: EASE_SOFT },
+            0,
+          )
+        },
+        'top 97%',
+      )
     }
 
-    /* ---- 11. Ambient loops (GSAP tweens, repeat: -1) ------------------- */
+    ScrollTrigger.refresh()
+
+    return () => {
+      splits.forEach((split) => {
+        try {
+          split.revert()
+        } catch {
+          /* already reverted */
+        }
+      })
+      splits.length = 0
+      wordSplits.clear()
+    }
+  }
+
+  mm.add(
+    '(prefers-reduced-motion: no-preference) and (max-width: 999px)',
+    () => setupReveals(true),
+  )
+  mm.add(
+    '(prefers-reduced-motion: no-preference) and (min-width: 1000px)',
+    () => setupReveals(false),
+  )
+
+  /* ---- Scroll-linked motion: hero parallax, preview parallax, progress ---- */
+  mm.add(
+    '(min-width: 1000px) and (prefers-reduced-motion: no-preference)',
+    () => {
+      const hero = root.querySelector<HTMLElement>('.hero')
+      const heroContent = hero?.querySelector<HTMLElement>('.hero-content')
+      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media .media')
+      if (hero && heroContent) {
+        gsap.fromTo(
+          heroContent,
+          { y: 0, opacity: 1 },
+          {
+            y: -150,
+            opacity: 0.15,
+            ease: 'none',
+            scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
+          },
+        )
+      }
+      if (hero && heroMedia) {
+        gsap.fromTo(
+          heroMedia,
+          { yPercent: 0 },
+          {
+            yPercent: 16,
+            ease: 'none',
+            scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
+          },
+        )
+      }
+      toArray<HTMLElement>('.feature-media-col', root).forEach((col) => {
+        gsap.fromTo(
+          col,
+          { y: 44 },
+          {
+            y: -44,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: col.closest('.feature') ?? col,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.5,
+            },
+          },
+        )
+      })
+    },
+  )
+
+  mm.add(
+    '(max-width: 999px) and (prefers-reduced-motion: no-preference)',
+    () => {
+      const hero = root.querySelector<HTMLElement>('.hero')
+      const heroContent = hero?.querySelector<HTMLElement>('.hero-content')
+      const heroMedia = hero?.querySelector<HTMLElement>('.hero-media .media')
+      if (hero && heroContent) {
+        gsap.fromTo(
+          heroContent,
+          { y: 0, opacity: 1 },
+          {
+            y: -70,
+            opacity: 0.25,
+            ease: 'none',
+            scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
+          },
+        )
+      }
+      if (hero && heroMedia) {
+        gsap.fromTo(
+          heroMedia,
+          { yPercent: 0 },
+          {
+            yPercent: 8,
+            ease: 'none',
+            scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true },
+          },
+        )
+      }
+      toArray<HTMLElement>('.feature-media-col', root).forEach((col) => {
+        gsap.fromTo(
+          col,
+          { y: 16 },
+          {
+            y: -16,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: col.closest('.feature') ?? col,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.4,
+            },
+          },
+        )
+      })
+      // Light parallax on the More work cards (media inside each tile).
+      toArray<HTMLElement>('.work-grid li .media', root).forEach((media) => {
+        gsap.fromTo(
+          media,
+          { y: 12 },
+          {
+            y: -12,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: media.closest('li') ?? media,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.4,
+            },
+          },
+        )
+      })
+    },
+  )
+
+  /* ---- Ambient loops + scroll progress bar (transform/opacity only) ---- */
+  mm.add('(prefers-reduced-motion: no-preference)', () => {
     type Loop = { el: Element; anim: { play: () => void; pause: () => void } }
     const loops: Loop[] = []
     const stops: (() => void)[] = []
@@ -624,7 +1048,22 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       loops.push({ el, anim })
     }
 
+    // Navigation scroll progress bar.
+    const progressBar = root.querySelector<HTMLElement>('.scroll-progress-bar')
+    if (progressBar) {
+      gsap.fromTo(
+        progressBar,
+        { scaleX: 0 },
+        {
+          scaleX: 1,
+          ease: 'none',
+          scrollTrigger: { start: 0, end: 'max', scrub: true },
+        },
+      )
+    }
+
     // Hero media drifts slowly so the reel never sits still (26 s, both ways).
+    const hero = root.querySelector<HTMLElement>('.hero')
     const heroMedia = root.querySelector<HTMLElement>('.hero-media')
     if (heroMedia) {
       addLoop(
@@ -667,15 +1106,16 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       )
     }
 
-    // Shimmer sweeping across the accent line under the role (3.6 s).
-    const shimmer = root.querySelector<HTMLElement>('.hero-role-line')
-    if (shimmer) {
+    // Accent line under the role: gentle stretch and brighten (3.2 s).
+    const rule = root.querySelector<HTMLElement>('.hero-role-line')
+    if (rule) {
+      gsap.set(rule, { transformOrigin: '0% 50%' })
       addLoop(
-        hero ?? shimmer,
+        hero ?? rule,
         gsap.fromTo(
-          shimmer,
-          { backgroundPosition: '120% 0%' },
-          { backgroundPosition: '-120% 0%', duration: 3.6, ease: 'none', repeat: -1 },
+          rule,
+          { scaleX: 0.55, opacity: 0.55 },
+          { scaleX: 1, opacity: 1, duration: 3.2, ease: 'sine.inOut', repeat: -1, yoyo: true },
         ),
       )
     }
@@ -748,14 +1188,20 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       addLoop(band, loop)
     })
 
-    // Pause each loop when its section is off-screen or the tab is hidden.
+    // Pause each loop when its section is off-screen, the tab is hidden, or
+    // the video player dialog is open.
     const visible = new Map<Element, boolean>()
+    let playerPaused = false
     const syncLoops = () => {
-      const hidden = document.hidden
+      const hidden = document.hidden || playerPaused
       loops.forEach(({ el, anim }) => {
         if (hidden || visible.get(el) === false) anim.pause()
         else anim.play()
       })
+    }
+    setAmbientPaused = (value: boolean) => {
+      playerPaused = value
+      syncLoops()
     }
     let io: IntersectionObserver | undefined
     if (typeof IntersectionObserver !== 'undefined') {
@@ -775,45 +1221,68 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
       io?.disconnect()
       document.removeEventListener('visibilitychange', syncLoops)
       stops.forEach((stop) => stop())
+      setAmbientPaused = null
     }
-    })
+  })
 
-    /* ---- 12. Short parallax on the big Selected work media (desktop) ---- */
-    mm.add('(min-width: 1000px) and (prefers-reduced-motion: no-preference)', () => {
-      toArray<HTMLElement>('.feature-media-col', root).forEach((col) => {
-        gsap.fromTo(
-          col,
-          { y: 26 },
-          {
-            y: -26,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: col.closest('.feature') ?? col,
-              start: 'top bottom',
-              end: 'bottom top',
-              scrub: 0.5,
-            },
-          },
-        )
-      })
-    })
+  /* ---- Refresh trigger positions after layout changes ---- */
+  let refreshTimer = 0
+  const dialogOpen = () => Boolean(document.querySelector('dialog.player[open]'))
+  const refreshNow = () => {
+    refreshTimer = 0
+    if (disposed || dialogOpen()) return
+    ScrollTrigger.refresh()
+  }
+  const refreshSoon = () => {
+    window.clearTimeout(refreshTimer)
+    refreshTimer = window.setTimeout(refreshNow, 120)
+  }
 
-    return () => mm.revert()
-  }, root)
+  // Poster images (capture, because load does not bubble).
+  const onImgLoad = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) refreshSoon()
+  }
+  root.addEventListener('load', onImgLoad, true)
+  window.addEventListener('load', refreshSoon)
+  window.addEventListener('portfolio:layout', refreshSoon)
+  document.fonts?.addEventListener?.('loadingdone', refreshSoon)
+  document.fonts?.ready.then(refreshSoon, () => {})
 
-  // If the page height changes after setup (for example when the lazy 3D
-  // strip replaces its placeholder, or a web font settles), refresh the
-  // trigger positions so late sections still reveal.
-  let roTimer = 0
+  const contentEl = document.getElementById('smooth-content') ?? root
   const ro =
     typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => {
-          window.clearTimeout(roTimer)
-          roTimer = window.setTimeout(() => ScrollTrigger.refresh(), 120)
-        })
+      ? new ResizeObserver(refreshSoon)
       : null
-  ro?.observe(root)
+  ro?.observe(contentEl)
+  if (contentEl !== root) ro?.observe(root)
 
+  /* ---- While the video player is open: no reveal replay, no scroll ---- */
+  const syncPlayerLock = () => {
+    const open = dialogOpen()
+    if (open === locked) return
+    locked = open
+    if (open) {
+      smoother?.paused(true)
+      liveTriggers().forEach((st) => st.disable(false, true))
+      setAmbientPaused?.(true)
+    } else {
+      liveTriggers().forEach((st) => st.enable())
+      smoother?.paused(false)
+      setAmbientPaused?.(false)
+    }
+  }
+  const observer =
+    typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(syncPlayerLock)
+      : null
+  observer?.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['open'],
+  })
+
+  // If the reduced-motion setting changes after load, revert everything.
   const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
   const onReduce = () => {
     if (mq.matches) cleanup()
@@ -822,11 +1291,24 @@ export async function initMotion(root: HTMLElement): Promise<Cleanup> {
     if (disposed) return
     disposed = true
     mq.removeEventListener('change', onReduce)
+    observer?.disconnect()
+    root.removeEventListener('load', onImgLoad, true)
+    window.removeEventListener('load', refreshSoon)
+    window.removeEventListener('portfolio:layout', refreshSoon)
+    document.fonts?.removeEventListener?.('loadingdone', refreshSoon)
+    window.clearTimeout(refreshTimer)
     ro?.disconnect()
-    window.clearTimeout(roTimer)
-    ctx.revert()
-    splits.forEach((s) => s.restore())
-    splits.length = 0
+    mm.revert()
+    liveTriggers().forEach((st) => {
+      try {
+        st.disable(false, false)
+      } catch {
+        /* ignore */
+      }
+    })
+    triggers.clear()
+    smoother?.kill()
+    smoother = null
   }
   mq.addEventListener('change', onReduce)
 

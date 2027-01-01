@@ -21,8 +21,7 @@ export const site = {
   name: 'Bheesham Kumar Sajnani',
   nameLines: ['Bheesham Kumar', 'Sajnani'],
   wordmark: 'Bheesham',
-  role: '3D Animator · Software Developer',
-  hireLine: 'Sole 3D Animator at Aydieo International',
+  role: '3D ANIMATOR AT AYDIEO INTERNATIONAL',
   title: 'Bheesham Kumar Sajnani — 3D Animator, Software Developer',
   nav: [
     { label: 'Work', href: '#work' },
@@ -57,7 +56,7 @@ export const sections = {
   software: { index: '04', label: 'Software I made' },
   experience: { index: '05', label: 'Experience' },
   education: { index: '06', label: 'Education' },
-  about: { index: '07', label: 'About', meta: 'Karachi, Pakistan' },
+  about: { index: '07', label: 'About' },
   contact: { index: '08', label: 'Contact', meta: 'Open to remote work' },
 }
 
@@ -302,13 +301,12 @@ export const education: EducationEntry[] = [
 
 export const about = {
   paragraphs: [
-    'I’m a 3D animator and software developer based in Karachi. I work on product visualization and motion graphics, and I’m the sole 3D animator at Aydieo International.',
+    'I’m a 3D animator and software developer. I work on product visualization and motion graphics at Aydieo International.',
     'I like turning a product into a clear, good-looking shot: the light, the materials, the camera and the motion.',
-    'Outside of 3D I’m usually reading a book or tinkering with tech. I’m open to remote work.',
+    'Outside of 3D I’m usually reading a book or tinkering with tech.',
   ],
   facts: [
-    { label: 'Based in', value: 'Karachi, Pakistan' },
-    { label: 'Role', value: 'Sole 3D Animator at Aydieo International' },
+    { label: 'Role', value: '3D Animator at Aydieo International' },
     { label: 'Focus', value: 'Product visualization and motion graphics' },
     { label: 'Interests', value: 'Reading books, tinkering with tech' },
   ],

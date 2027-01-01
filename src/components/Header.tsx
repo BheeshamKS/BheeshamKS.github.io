@@ -8,6 +8,24 @@ export default function Header() {
 
   useEffect(() => {
     let frame = 0
+    let followUntil = 0
+    let followCap = 0
+    let lastTransform = ''
+    const tick = () => {
+      frame = 0
+      update()
+      // ScrollSmoother keeps easing after native scroll events stop (long
+      // jumps take a couple of seconds), so follow the content transform for
+      // a short time and keep going while it is still moving.
+      const content = document.getElementById('smooth-content')
+      const transform = content ? content.style.transform : ''
+      const moving = transform !== lastTransform
+      lastTransform = transform
+      const now = performance.now()
+      if (now < followUntil || (moving && now < followCap)) {
+        frame = requestAnimationFrame(tick)
+      }
+    }
     const update = () => {
       frame = 0
       setScrolled(window.scrollY > 24)
@@ -32,7 +50,10 @@ export default function Header() {
       setActive((prev) => (prev === current ? prev : current))
     }
     const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update)
+      const now = performance.now()
+      followUntil = now + 1400
+      followCap = now + 5000
+      if (!frame) frame = requestAnimationFrame(tick)
     }
     update()
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -65,6 +86,9 @@ export default function Header() {
           </ul>
         </nav>
       </div>
+      <span className="scroll-progress" aria-hidden="true">
+        <span className="scroll-progress-bar" />
+      </span>
     </header>
   )
 }

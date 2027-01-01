@@ -3,10 +3,11 @@
 
 Reads originals from videos_raw/ and writes web files to public/videos/:
 
-  <slug>.mp4          H.264, up to 1080p (no upscaling), CRF 23, preset slow,
-                      yuv420p, faststart, AAC audio if the source has sound
-  <slug>-preview.mp4  Muted 5 s loop at 480p
-  <slug>.webp         Poster frame
+  <slug>.mp4          H.264, native shape up to 1920 long / 1440 short side
+                      (no upscaling), CRF 20, preset slow, yuv420p,
+                      faststart, AAC 256k audio if the source has sound
+  <slug>-preview.mp4  Muted 5 s loop at 720p, CRF 23, preset slow
+  <slug>.webp         1080p poster frame (WebP quality 85)
 
 It also writes videos.json at the repo root. Hand edits to title, description,
 category, order and featured are kept when you run it again.
@@ -36,26 +37,28 @@ TEST_DIR_NAME = "_test_out"            # inside videos_raw/, already gitignored
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 
-MAIN_HEIGHT = 1080
-MAIN_CRF = 23
+MAIN_LONG_SIDE = 1920     # cap on the longer side; 1080p and 1080x1920 stay native
+MAIN_SHORT_SIDE = 1440    # cap on the shorter side; 1600x1600 becomes 1440x1440
+MAIN_CRF = 20
 # Per-file settings, keyed by output slug (the file name without extension).
-# Use this when one clip must fit under the 25 MB warning line.
 # Supported keys: "crf" (main MP4 only; default MAIN_CRF).
 OVERRIDES = {
-    "website-hero-page-video": {"crf": 25},
+    "website-hero-page-video": {"crf": 20},
 }
 MAIN_PRESET = "slow"
-MAIN_AUDIO_BITRATE = "128k"
+MAIN_AUDIO_BITRATE = "256k"
 
 PREVIEW_SECONDS = 5
-PREVIEW_HEIGHT = 480
-PREVIEW_CRF = 28
-PREVIEW_PRESET = "medium"
+PREVIEW_LONG_SIDE = 1280
+PREVIEW_SHORT_SIDE = 720
+PREVIEW_CRF = 23
+PREVIEW_PRESET = "slow"
 
-POSTER_HEIGHT = 720
-POSTER_QUALITY = 80
+POSTER_LONG_SIDE = 1920
+POSTER_SHORT_SIDE = 1080
+POSTER_QUALITY = 85
 
-WARN_MB = 25
+WARN_MB = 60
 STOP_MB = 800
 MB = 1024 * 1024
 
@@ -102,15 +105,18 @@ def default_title(filename):
     return stem[:1].upper() + stem[1:]
 
 
-def scale_filter(max_height):
-    """Scale down so height <= max_height, never upscale, keep even size."""
-    return f"scale=-2:'trunc(min({max_height},ih)/2)*2':flags=lanczos"
+def scale_filter(width, height, max_long, max_short):
+    """Scale down to fit max_long x max_short, never upscale, keep even size."""
+    s = min(1.0, max_long / max(width, height), max_short / min(width, height))
+    tw = max(2, int(width * s / 2) * 2)
+    th = max(2, int(height * s / 2) * 2)
+    return f"scale={tw}:{th}:flags=lanczos"
 
 
 def main_cmd(src, dst, info, crf=MAIN_CRF):
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
-        "-vf", scale_filter(MAIN_HEIGHT),
+        "-vf", scale_filter(info["width"], info["height"], MAIN_LONG_SIDE, MAIN_SHORT_SIDE),
         "-c:v", "libx264", "-crf", str(crf), "-preset", MAIN_PRESET,
         "-pix_fmt", "yuv420p", "-movflags", "+faststart",
     ]
@@ -125,7 +131,7 @@ def preview_cmd(src, dst, info):
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
         "-t", str(PREVIEW_SECONDS), "-an",
-        "-vf", scale_filter(PREVIEW_HEIGHT),
+        "-vf", scale_filter(info["width"], info["height"], PREVIEW_LONG_SIDE, PREVIEW_SHORT_SIDE),
         "-c:v", "libx264", "-crf", str(PREVIEW_CRF), "-preset", PREVIEW_PRESET,
         "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         str(dst),
@@ -139,7 +145,7 @@ def poster_cmd(src, dst, info):
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-ss", f"{at:.2f}", "-i", str(src),
         "-frames:v", "1", "-update", "1",
-        "-vf", scale_filter(POSTER_HEIGHT),
+        "-vf", scale_filter(info["width"], info["height"], POSTER_LONG_SIDE, POSTER_SHORT_SIDE),
         "-c:v", "libwebp", "-quality", str(POSTER_QUALITY),
         str(dst),
     ]

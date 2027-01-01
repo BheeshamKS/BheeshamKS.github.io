@@ -249,6 +249,27 @@ p {
   transform: scaleX(1);
 }
 
+/* Scroll progress bar at the bottom edge of the header. */
+.scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scroll-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  will-change: transform;
+}
+
 /* Section currently in view (set from JS as aria-current). */
 .site-nav a[aria-current='location'] {
   color: var(--text);
@@ -351,7 +372,7 @@ p {
   color: var(--text);
 }
 
-/* Shimmering accent line under the role (animated by GSAP). */
+/* Accent line under the role (stretches and brightens via GSAP). */
 .hero-role-line {
   display: block;
   width: min(220px, 55%);
@@ -367,14 +388,6 @@ p {
   );
   background-size: 220% 100%;
   background-position: 0 0;
-}
-
-.hero-hire {
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 0.72rem;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
 }
 
 .hero-actions {
@@ -486,17 +499,17 @@ p {
   padding-top: clamp(56px, 8vw, 112px);
 }
 
-/* Word masks for heading reveals (created from JS only). */
-.m-word {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: top;
-  padding-bottom: 0.14em;
-  margin-bottom: -0.14em;
+/* SplitText word masks for heading reveals (created from JS only). The extra
+   bottom padding keeps descenders visible inside the clip. */
+.split-mask {
+  overflow: clip;
+  padding-bottom: 0.16em;
+  margin-bottom: -0.16em;
 }
 
-.m-word-i {
-  display: inline-block;
+.split-w,
+.split-line {
+  will-change: transform;
 }
 
 section[id] {
@@ -1041,6 +1054,31 @@ main:focus {
 
 /* ---------- experience & education ---------- */
 
+/* Experience timeline: a hairline rail whose accent fill draws with scroll. */
+.experience-timeline {
+  position: relative;
+  padding-left: clamp(16px, 2vw, 28px);
+}
+
+.experience-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.experience-line span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 50% 0;
+}
+
 .experience-list,
 .education-list {
   border-bottom: 1px solid var(--line);
@@ -1564,6 +1602,10 @@ main:focus {
   }
 
   .footer-sweep {
+    display: none;
+  }
+
+  .scroll-progress {
     display: none;
   }
 }

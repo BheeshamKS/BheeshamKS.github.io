@@ -19,6 +19,7 @@ const LABEL = `3D tiles with the logos of the tools Bheesham works in: ${TOOLS.m
 
 interface SceneHandle {
   setActive(active: boolean): void;
+  setScroll(progress: number): void;
   dispose(): void;
 }
 
@@ -90,6 +91,8 @@ export default function ToolTiles() {
             if (!cancelled) {
               setReady(true);
               setLost(false);
+              // Let the motion system recalculate trigger positions.
+              window.dispatchEvent(new Event("portfolio:layout"));
             }
           },
           onContextLost: () => {
@@ -110,6 +113,7 @@ export default function ToolTiles() {
         }
         handle = created;
         handleRef.current = created;
+        created.setScroll(Number(host.dataset.scrollProgress ?? 0) || 0);
         created.setActive(activeRef.current);
       })
       .catch(() => {
@@ -124,6 +128,38 @@ export default function ToolTiles() {
       setLost(false);
     };
   }, [enabled]);
+
+  // Scroll progress through the strip drives a small extra rotation of the
+  // tiles (rAF-throttled; follows smooth scrolling after the wheel stops).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame = 0;
+    let followUntil = 0;
+    const update = () => {
+      frame = 0;
+      const rect = host.getBoundingClientRect();
+      const vh = window.innerHeight || 1;
+      const p = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height)));
+      host.dataset.scrollProgress = p.toFixed(3);
+      handleRef.current?.setScroll(p);
+      if (performance.now() < followUntil) frame = requestAnimationFrame(tick);
+    };
+    const tick = () => update();
+    const onScroll = () => {
+      followUntil = performance.now() + 1400;
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   // Run the loop only while the strip is on screen and the tab is visible.
   useEffect(() => {

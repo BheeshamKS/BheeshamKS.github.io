@@ -5,11 +5,7 @@ export default function About() {
   return (
     <section id="about" className="section wrap" aria-labelledby="about-heading">
       <div id="about-heading">
-        <SectionBar
-          index={sections.about.index}
-          label={sections.about.label}
-          meta={sections.about.meta}
-        />
+        <SectionBar index={sections.about.index} label={sections.about.label} />
       </div>
 
       <div className="about-grid">

@@ -15,6 +15,8 @@ export interface ToolTilesSceneOptions {
 export interface ToolTilesScene {
   /** True while the strip is on screen and the tab is visible. */
   setActive(active: boolean): void;
+  /** Scroll progress through the strip, 0..1: small extra yaw on each tile. */
+  setScroll(progress: number): void;
   dispose(): void;
 }
 
@@ -423,6 +425,8 @@ export async function createToolTilesScene(host: HTMLElement, options: ToolTiles
   let tiltVY = 0;
   let targetX = 0;
   let targetY = 0;
+  let scrollTarget = 0;
+  let scrollPos = 0;
   let viewW = 1;
   let viewH = 1;
   const projected = new THREE.Vector3();
@@ -472,6 +476,7 @@ export async function createToolTilesScene(host: HTMLElement, options: ToolTiles
   const pose = (t: number, animate: boolean, dt: number) => {
     // Pointer spring: the whole field leans with weight.
     if (animate) {
+      scrollPos += (scrollTarget - scrollPos) * Math.min(1, dt * 6);
       const ks = 55;
       const ds = 11;
       tiltVX += ((targetX - tiltX) * ks - tiltVX * ds) * dt;
@@ -504,9 +509,12 @@ export async function createToolTilesScene(host: HTMLElement, options: ToolTiles
       obj.float.scale.setScalar(scale);
 
       if (animate) {
+        // Small extra yaw from scroll position through the strip (kept in
+        // the base pose so the still frame and poster stay unchanged).
+        const yawScroll = (scrollPos - 0.5) * (2.1 + i * 0.25);
         obj.spinner.rotation.set(
           Math.sin(t * 0.31 + obj.phase) * 0.13,
-          obj.restYaw + Math.sin(t * (0.3 + i * 0.03) + obj.phase) * 0.85 - settle * 2.1,
+          obj.restYaw + Math.sin(t * (0.3 + i * 0.03) + obj.phase) * 0.85 - settle * 2.1 + yawScroll,
           Math.sin(t * 0.43 + obj.phase * 1.3) * 0.05,
         );
         obj.orbitA.rotation.y = 0.4 + t * 0.3;
@@ -688,6 +696,10 @@ export async function createToolTilesScene(host: HTMLElement, options: ToolTiles
       // The entrance plays once, the first time the field comes into view.
       if (on && !introStarted) introStarted = true;
       setActive(on);
+    },
+    setScroll: (progress: number) => {
+      scrollTarget = clamp(progress, 0, 1);
+      if (!running) scrollPos = scrollTarget;
     },
     dispose,
   };

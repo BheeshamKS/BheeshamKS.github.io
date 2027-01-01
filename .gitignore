@@ -26,6 +26,9 @@ dist-ssr
 # Original videos (large, kept locally only)
 videos_raw/
 
+# Python bytecode from compress_videos.py
+__pycache__/
+
 # Reference screenshots (direction only)
 docs/reference/
 

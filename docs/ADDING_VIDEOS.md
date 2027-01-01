@@ -71,11 +71,12 @@ You need Python 3, `ffmpeg` and `ffprobe` on your PATH. Nothing else.
 
 For each original in `videos_raw/`:
 
-- `<slug>.mp4`: H.264, up to 1080p (never upscaled), CRF 23, preset slow,
-  yuv420p, faststart. AAC audio if the source has sound. No audio track if
-  the source is silent.
-- `<slug>-preview.mp4`: a muted loop of about 5 s at 480p.
-- `<slug>.webp`: a poster frame.
+- `<slug>.mp4`: H.264, native shape up to 1920 on the long side and 1440 on
+  the short side (never upscaled), CRF 20, preset slow, yuv420p, faststart.
+  AAC 256k audio if the source has sound. No audio track if the source is
+  silent. Vertical 1080x1920 stays native; 1600x1600 squares become 1440x1440.
+- `<slug>-preview.mp4`: a muted 5 s loop at 720p, CRF 23, preset slow.
+- `<slug>.webp`: a 1080p poster frame (WebP quality 85).
 
 It writes `videos.json` at the repo root. The site can import it with
 `import videos from '../videos.json'` (from `src/`) and use the paths as they
@@ -88,26 +89,28 @@ are, because `public/videos/...` is served at `/videos/...`.
 - If you delete an original but keep its compressed files, the entry stays
   in `videos.json`.
 - At the end the script prints a size report. It warns when one file is
-  over 25 MB and stops when the total output is over 800 MB.
+  over 60 MB and stops when the total output is over 800 MB. Keep the whole
+  `public/` folder under 1 GB.
 - Do not commit `videos_raw/`. Only `public/videos/` and `videos.json` go
   in git.
 
 ## Per-file quality override
 
 One file can use a different CRF (the quality setting; higher is smaller)
-when it must fit under the 25 MB warning line. The default is CRF 23.
+when it must fit under the 60 MB warning line. The default is CRF 20.
 The override lives in the `OVERRIDES` map near the top of
 `compress_videos.py`, keyed by the output slug:
 
 ```python
 OVERRIDES = {
-    "website-hero-page-video": {"crf": 25},
+    "website-hero-page-video": {"crf": 20},
 }
 ```
 
-`website-hero-page-video` is already set to CRF 25 (about 21.7 MB instead
-of 27.6 MB). The override applies only to the main MP4. Preview and poster
-keep their own settings. To add another one, add a line with its slug.
+`website-hero-page-video` is set to CRF 20, the same as the default. The
+entry stays so it can be lowered on its own if the total gets too big. The
+override applies only to the main MP4. Preview and poster keep their own
+settings. To add another one, add a line with its slug.
 To re-encode that file with the new setting, run:
 
 ```bash

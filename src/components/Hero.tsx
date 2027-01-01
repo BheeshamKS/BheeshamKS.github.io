@@ -20,10 +20,13 @@ export default function Hero({ reel, onPlay }: Props) {
       <span className="hero-glow" aria-hidden="true" />
 
       <div className="wrap hero-content">
-        <h1 id="hero-name" className="hero-name" aria-label={site.name}>
+        <h1 id="hero-name" className="hero-name">
           {site.nameLines.map((line) => (
-            <span className="hero-line" key={line} aria-hidden="true">
-              <span className="hero-line-inner">{line}</span>
+            <span className="hero-line" key={line}>
+              <span className="hero-line-inner">
+                {line}
+                {' '}
+              </span>
             </span>
           ))}
         </h1>
@@ -32,7 +35,6 @@ export default function Hero({ reel, onPlay }: Props) {
           {site.role}
           <span className="hero-role-line" aria-hidden="true" />
         </p>
-        <p className="mono hero-hire hero-fade">{site.hireLine}</p>
 
         <div className="hero-actions hero-fade">
           {reel && (

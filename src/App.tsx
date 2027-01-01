@@ -53,20 +53,26 @@ export default function App() {
         {site.skipLabel}
       </a>
       <Header />
-      <main id="main" tabIndex={-1}>
-        <Hero reel={reel} onPlay={openPlayer} />
-        <SelectedWork items={selectedWork} onPlay={openPlayer} />
-        <Marquee items={marquee.sets[0]} label="Keywords" />
-        <MoreWork items={moreWork} onPlay={openPlayer} />
-        <Tools />
-        <Software />
-        <Marquee items={marquee.sets[1]} label="Keywords" />
-        <Experience />
-        <Education />
-        <About />
-        <Contact />
-      </main>
-      <Footer />
+      {/* ScrollSmoother wrapper: plain blocks until GSAP creates the smoother
+          on desktop; phones keep native touch scrolling. */}
+      <div id="smooth-wrapper">
+        <div id="smooth-content">
+          <main id="main" tabIndex={-1}>
+            <Hero reel={reel} onPlay={openPlayer} />
+            <SelectedWork items={selectedWork} onPlay={openPlayer} />
+            <Marquee items={marquee.sets[0]} label="Keywords" />
+            <MoreWork items={moreWork} onPlay={openPlayer} />
+            <Tools />
+            <Software />
+            <Marquee items={marquee.sets[1]} label="Keywords" />
+            <Experience />
+            <Education />
+            <About />
+            <Contact />
+          </main>
+          <Footer />
+        </div>
+      </div>
       {active && (
         <VideoPlayer
           key={active.slug}
