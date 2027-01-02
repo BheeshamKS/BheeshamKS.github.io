@@ -159,6 +159,12 @@ export const videoCopy: Record<string, VideoCopy> = {
     description: 'Product animation study of a perfume bottle.',
     category: 'Product visualization',
   },
+  'polyblend-energy-drink': {
+    title: 'PolyBlend Energy Drink',
+    description:
+      'Product animation study of a PolyBlend 3D energy drink can, with colour variants and an orange liquid splash.',
+    category: 'Product visualization',
+  },
   scooter: {
     title: 'Scooter',
     description: 'Product animation study of a scooter.',

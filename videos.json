@@ -239,6 +239,18 @@
       "mp4": "/videos/iphone-16-pro-max.mp4",
       "preview": "/videos/iphone-16-pro-max-preview.mp4",
       "poster": "/videos/iphone-16-pro-max.webp"
+    },
+    {
+      "slug": "polyblend-energy-drink",
+      "title": "PolyBlend Energy Drink",
+      "description": "",
+      "category": "Uncategorized",
+      "order": 21,
+      "featured": false,
+      "source": "Can PolyBlend Product AnimationHigh.mp4",
+      "mp4": "/videos/polyblend-energy-drink.mp4",
+      "preview": "/videos/polyblend-energy-drink-preview.mp4",
+      "poster": "/videos/polyblend-energy-drink.webp"
     }
   ]
 }

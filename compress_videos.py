@@ -49,6 +49,7 @@ OVERRIDES = {
 SLUG_OVERRIDES = {
     "BlenderInBlenderProductAnimation.mp4": "blender-in-blender",
     "iPhone 16 Pro Max Product Animation - Enhanced 4K.mp4": "iphone-16-pro-max",
+    "Can PolyBlend Product AnimationHigh.mp4": "polyblend-energy-drink",
 }
 MAIN_PRESET = "slow"
 MAIN_AUDIO_BITRATE = "256k"
